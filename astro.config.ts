@@ -26,6 +26,7 @@ export default defineConfig({
           !path.endsWith("/chainfall-terms") &&
           !path.endsWith("/chainfall-delete-account") &&
           !path.endsWith("/sarkar-privacy") &&
+          !path.endsWith("/sarkar-terms") &&
           !path.endsWith("/sarkar-delete-account")
         );
       },
