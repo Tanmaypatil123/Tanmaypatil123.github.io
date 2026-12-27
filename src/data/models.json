@@ -1,5 +1,16 @@
 [
   {
+    "name": "Looped Ideogram 4.6 dev",
+    "role": "Author",
+    "task": "Text-to-Image and Editing",
+    "baseModel": "ideogram-ai/Ideogram-4.6-dev",
+    "repo": "Patil/looped-ideogram-4.6-dev",
+    "link": "https://huggingface.co/Patil/looped-ideogram-4.6-dev",
+    "post": "/looped-diffusion/",
+    "description": "Ideogram 4.6 dev with 13 of its 34 transformer blocks replaced by one shared block that runs 13 times, each pass with its own small correction. That cuts it from 9.28B to 6.75B parameters (18.6 to 13.5 GB in bf16). It still writes text, edits pictures and works at sizes up to 4096 x 4096, and it runs on a 24 GB card without quantization, tested up to 2048 x 2048. It saves memory, not time. Unofficial and non-commercial; not made or endorsed by Ideogram.",
+    "tags": ["Diffusion", "Looped Transformer", "Weight Sharing", "Text-to-Image", "Image Editing"]
+  },
+  {
     "name": "Krea 2 Depth ControlNet",
     "role": "Author",
     "task": "Depth-to-Image",
