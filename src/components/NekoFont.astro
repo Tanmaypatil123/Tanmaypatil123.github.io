@@ -82,15 +82,26 @@ const poster =
           </fieldset>
         ))
       }
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <button
-          class="rounded border border-accent px-3 py-1 text-accent hover:bg-accent hover:text-background"
-        >
-          New clip
-        </button>
-        <span id="neko-hint" data-hint role="status" class="min-h-5 opacity-80"
-        ></span>
-      </div>
+      <button
+        data-generate
+        data-fresh
+        class="generate mt-1 flex w-full items-center justify-center gap-2 rounded-md bg-accent px-4 py-2 text-lg font-bold text-background transition hover:brightness-110 active:scale-[0.98]"
+      >
+        <svg viewBox="0 0 24 24" class="size-5 fill-current" aria-hidden="true">
+          <path
+            d="M10 3l2.2 5.8L18 11l-5.8 2.2L10 19l-2.2-5.8L2 11l5.8-2.2zM19 2l.9 2.1L22 5l-2.1.9L19 8l-.9-2.1L16 5l2.1-.9zM19 15l1 2.5 2.5 1-2.5 1L19 22l-1-2.5-2.5-1 2.5-1z"
+          ></path>
+        </svg>
+        Generate
+      </button>
+      <p
+        id="neko-hint"
+        data-hint
+        role="status"
+        class="min-h-5 text-center opacity-80"
+      >
+        Click for a new clip every time
+      </p>
     </form>
   </neko-font>
 </section>
@@ -132,7 +143,23 @@ const poster =
         "STEP" 8;
     }
   }
+  /* A soft pulse invites the first click, then stops for good. */
+  .generate[data-fresh] {
+    animation: neko-pulse 2s ease-out infinite;
+  }
+  @keyframes neko-pulse {
+    from {
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent);
+    }
+    70%,
+    to {
+      box-shadow: 0 0 0 10px transparent;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
+    .generate[data-fresh] {
+      animation: none;
+    }
     .clip:global([data-play]) {
       animation: none;
     }
@@ -175,6 +202,7 @@ const poster =
         ...form.querySelectorAll<HTMLInputElement>("[type=radio]"),
       ];
       const calm = matchMedia("(prefers-reduced-motion: reduce)");
+      const idle = hint.textContent!.trim();
       let words = "brown dog walk";
       let seed = this.dataset.seed!;
       let ready = false;
@@ -239,7 +267,7 @@ const poster =
           return false;
         }
         const unknown = typed.find(w => !radios.some(r => r.value === w));
-        hint.textContent = unknown ? `It doesn't know "${unknown}".` : "";
+        hint.textContent = unknown ? `It doesn't know "${unknown}".` : idle;
         GROUPS.forEach((name, i) => {
           const choice =
             found[i] ??
@@ -279,6 +307,7 @@ const poster =
       });
       form.addEventListener("submit", event => {
         event.preventDefault();
+        form.querySelector("[data-generate]")!.removeAttribute("data-fresh");
         if (!read()) return;
         seed = randomSeed();
         draw(true);
