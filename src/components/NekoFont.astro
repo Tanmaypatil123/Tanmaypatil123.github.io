@@ -1,0 +1,321 @@
+---
+import fontUrl from "@/assets/fonts/NekoMix.woff2?url";
+import LinkButton from "./LinkButton.astro";
+
+// Every word the font knows. The first entry of an optional group means "leave it out".
+const groups = [
+  {
+    name: "colour",
+    options: ["any", "black", "white", "orange", "brown", "grey"],
+  },
+  { name: "animal", options: ["cat", "dog"] },
+  { name: "action", options: ["walk", "sit"] },
+  { name: "scene", options: ["day", "night", "snow"] },
+];
+const initial = ["brown", "dog", "walk", "day"];
+
+// The opening clip: its random characters, and its first frame shown while the font loads.
+const seed = "ŊŀęŘťřĴĀŞąŦēħěŅĚġĆŽěĘŌĒűŻŞŤĬĳĮŞĵĤŗđŤĶŸġİůŚąīĂũĵĝŜů";
+const poster =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAMAAACWlYwtAAAAWlBMVEX////38+/p4tvnz7PW0s2OyubntoPMup/EwLt0slzXnmi4p4evrKebmJOfkXXMiVC1jFy3dkGaeU6Ig355cmp9bkqkYDKMYThnXlZyVzZZTUVKPz08NDYzKirm0tYPAAABgUlEQVR42u3TYZOCIBAGYCAwXDGQE7XA//83b8EyO73LdG7mZq73g9Ns7SMLRMTOkF8HCCG7AJKyGSBjtgGEPBfI3z+FN/AG/iUAGrMDAIBW62o7oAF0VVWd3wgUHQ7QNE3n/SWEoeavCaHvnwCKHjLIrG1bmzpciLm1pw/9AjIFeJbBADjnNDh8abi2I9Da9tynhGWAUyoBhgWcnElAenGIy/fW4u5U4hxilbOlPVDKCoHA2Z9O5gaEK3BJ/bcj5t9fJOuc91m8D2Bx5nEfHFbuwI83kTuHABIjgEIcaS0gOIcYre8AzgRxBWYlcMDjiEsYAH854akcARewDhCUMQbGGhOH7+ruA1OX0hhTvQRYBOpSqVj6KEspTdWs/TtL/LW1tlZq6BdlWeJVXw8IqQpTyNg1kjh/YZq1AFeKc/5QOab9NSsBKgX7AqgEFC8A7BFIT8bWjiDxx1OAyZcAGpspm9ytoZ9SOgPyefAexCdls284n5WWgInyPCTfmTeQ558O31iI8ZG7UwAAAABJRU5ErkJggg==";
+---
+
+<section id="neko-font" class="pt-12 pb-6">
+  <h2 class="text-2xl font-semibold tracking-wide">
+    A video model inside a font
+  </h2>
+  <p class="mt-2">
+    Pick a few words and the font draws a moving clip. No server or GPU needed.
+    <LinkButton
+      class="underline decoration-dashed underline-offset-4"
+      href="https://github.com/Tanmaypatil123/neko-font"
+    >
+      See the code
+    </LinkButton>
+  </p>
+
+  <neko-font
+    data-font={fontUrl}
+    data-seed={seed}
+    class="mt-6 flex flex-col items-center gap-5 rounded-lg border border-border p-4 sm:flex-row sm:items-start"
+  >
+    <div
+      data-clip
+      role="img"
+      aria-label="Pixel art clip: brown dog walk"
+      class="clip shrink-0 rounded select-none"
+      style={`background-image:url(${poster})`}
+    >
+    </div>
+
+    <form class="flex w-full min-w-0 flex-col gap-2.5 text-sm">
+      <input
+        type="text"
+        name="prompt"
+        value="brown dog walk"
+        aria-label="Prompt"
+        aria-describedby="neko-hint"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        class="w-full rounded border border-border bg-transparent px-3 py-1.5 text-base outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent"
+      />
+      {
+        groups.map(({ name, options }, g) => (
+          <fieldset class="flex flex-wrap gap-1.5">
+            <legend class="sr-only">{name}</legend>
+            {options.map((word, i) => (
+              <label class="cursor-pointer has-disabled:cursor-not-allowed has-disabled:opacity-40">
+                <input
+                  type="radio"
+                  name={name}
+                  value={word}
+                  data-skip={i === 0 && (g === 0 || g === 3) ? "" : undefined}
+                  checked={word === initial[g]}
+                  class="peer sr-only"
+                />
+                <span class="block rounded border border-border/50 px-1.5 py-0.5 peer-checked:border-accent peer-checked:text-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-accent peer-focus-visible:outline-dashed hover:border-accent">
+                  {word}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        ))
+      }
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <button
+          class="rounded border border-accent px-3 py-1 text-accent hover:bg-accent hover:text-background"
+        >
+          New clip
+        </button>
+        <span id="neko-hint" data-hint role="status" class="min-h-5 opacity-80"
+        ></span>
+      </div>
+    </form>
+  </neko-font>
+</section>
+
+<style>
+  /* Sizes are multiples of 64px, the clip's width in pixels, so it stays sharp. */
+  .clip {
+    font: normal 400 256px/0.75 Neko;
+    position: relative;
+    /* Its own layer, so pinch zoom scales one picture, not separate letters. */
+    will-change: transform;
+    width: 1em;
+    height: 0.75em;
+    overflow: hidden;
+    white-space: pre;
+    background-size: 100% 100%;
+    image-rendering: pixelated;
+    font-variation-settings:
+      "FRAM" 0,
+      "STEP" 8;
+  }
+  @media (min-width: 768px) {
+    .clip {
+      font-size: 320px;
+    }
+  }
+  .clip:global([data-play]) {
+    animation: neko-play 0.8s steps(8, end) infinite;
+  }
+  @keyframes neko-play {
+    from {
+      font-variation-settings:
+        "FRAM" 0,
+        "STEP" 8;
+    }
+    to {
+      font-variation-settings:
+        "FRAM" 8,
+        "STEP" 8;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .clip:global([data-play]) {
+      animation: none;
+    }
+  }
+</style>
+
+<script>
+  const ALIASES: Record<string, string> = {
+    kitten: "cat",
+    puppy: "dog",
+    golden: "orange",
+    ginger: "orange",
+    gray: "grey",
+  };
+  const GROUPS = ["colour", "animal", "action", "scene"];
+
+  let font: Promise<unknown> | undefined;
+  const loadFont = (url: string) =>
+    (font ??= new FontFace("Neko", `url("${url}")`)
+      .load()
+      .then(face => document.fonts.add(face)));
+
+  // The font turns 50 random characters into a clip, so new ones give a new clip.
+  const randomSeed = () =>
+    Array.from(crypto.getRandomValues(new Uint8Array(50)), v =>
+      String.fromCharCode(256 + (v & 127))
+    ).join("");
+
+  class NekoFont extends HTMLElement {
+    observer?: IntersectionObserver;
+    timer = 0;
+    stop?: () => void;
+
+    connectedCallback() {
+      const clip = this.querySelector<HTMLElement>("[data-clip]")!;
+      const hint = this.querySelector<HTMLElement>("[data-hint]")!;
+      const form = this.querySelector("form")!;
+      const prompt = form.querySelector<HTMLInputElement>("[name=prompt]")!;
+      const radios = [
+        ...form.querySelectorAll<HTMLInputElement>("[type=radio]"),
+      ];
+      const calm = matchMedia("(prefers-reduced-motion: reduce)");
+      let words = "brown dog walk";
+      let seed = this.dataset.seed!;
+      let ready = false;
+      let visible = false;
+
+      // Line the clip up with whole screen pixels, at any zoom. Otherwise thin
+      // gaps show between the font's letters.
+      const snap = () => {
+        const dpr = window.devicePixelRatio || 1;
+        clip.style.fontSize = clip.style.left = clip.style.top = "";
+        const size = parseFloat(getComputedStyle(clip).fontSize) * dpr;
+        clip.style.fontSize = `${(Math.max(1, Math.floor(size / 64 + 0.01)) * 64) / dpr}px`;
+        const box = clip.getBoundingClientRect();
+        const shift = (at: number) =>
+          `${(Math.round(at * dpr) - at * dpr) / dpr}px`;
+        clip.style.left = shift(box.left + window.scrollX);
+        clip.style.top = shift(box.top + window.scrollY);
+      };
+
+      const play = () => {
+        clearInterval(this.timer);
+        clip.style.fontVariationSettings = "";
+        clip.toggleAttribute("data-play", visible);
+      };
+
+      const draw = (showSteps: boolean) => {
+        if (!ready) return;
+        snap();
+        clip.style.backgroundImage = "none";
+        clip.textContent = `${words}|${seed}`;
+        clip.setAttribute("aria-label", `Pixel art clip: ${words}`);
+        play();
+        if (!showSteps || calm.matches) return;
+        // Show the picture being filled in, then let it move.
+        let step = 0;
+        const show = () => {
+          clip.style.fontVariationSettings = `"FRAM" 0, "STEP" ${step}`;
+        };
+        clip.removeAttribute("data-play");
+        show();
+        this.timer = window.setInterval(() => {
+          if (++step >= 8) play();
+          else show();
+        }, 70);
+      };
+
+      // Read the prompt box into the buttons. Returns false if it can't be drawn.
+      const read = () => {
+        const typed = (prompt.value.toLowerCase().match(/[a-z]+/g) ?? []).map(
+          w => ALIASES[w] ?? w
+        );
+        const found = GROUPS.map(name =>
+          radios.find(r => r.name === name && typed.includes(r.value))
+        );
+        const [colour, animal, action] = found;
+        if (!animal || !action) {
+          hint.textContent = "Needs cat or dog, and walk or sit.";
+          return false;
+        }
+        if (colour?.value === "grey" && animal.value === "dog") {
+          hint.textContent = "It never learned a grey dog.";
+          return false;
+        }
+        const unknown = typed.find(w => !radios.some(r => r.value === w));
+        hint.textContent = unknown ? `It doesn't know "${unknown}".` : "";
+        GROUPS.forEach((name, i) => {
+          const choice =
+            found[i] ??
+            radios.find(r => r.name === name && "skip" in r.dataset)!;
+          choice.checked = true;
+        });
+        words = found
+          .filter(r => r && !("skip" in r.dataset))
+          .map(r => r!.value)
+          .join(" ");
+        limit(animal.value);
+        return true;
+      };
+
+      const limit = (animal: string) => {
+        radios.find(r => r.value === "grey")!.disabled = animal === "dog";
+      };
+
+      prompt.addEventListener("input", () => {
+        const before = words;
+        if (read() && words !== before) draw(true);
+      });
+      form.addEventListener("change", event => {
+        if (event.target === prompt) return;
+        const picked = (name: string) =>
+          radios.find(r => r.name === name && r.checked)!;
+        if (
+          picked("animal").value === "dog" &&
+          picked("colour").value === "grey"
+        )
+          radios.find(r => r.value === "any")!.checked = true;
+        prompt.value = GROUPS.map(picked)
+          .filter(r => !("skip" in r.dataset))
+          .map(r => r.value)
+          .join(" ");
+        if (read()) draw(true);
+      });
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        if (!read()) return;
+        seed = randomSeed();
+        draw(true);
+      });
+      limit("dog");
+      snap();
+      window.addEventListener("resize", snap);
+      this.stop = () => window.removeEventListener("resize", snap);
+
+      // Load the font only when the clip is near the screen, and rest when it isn't.
+      this.observer = new IntersectionObserver(
+        ([entry]) => {
+          visible = entry.isIntersecting;
+          if (ready) play();
+          else if (visible)
+            loadFont(this.dataset.font!)
+              .then(() => {
+                if (ready) return;
+                ready = true;
+                draw(false);
+              })
+              .catch(() => {
+                hint.textContent = "The font didn't load. Try refreshing.";
+              });
+        },
+        { rootMargin: "100px" }
+      );
+      this.observer.observe(clip);
+    }
+
+    disconnectedCallback() {
+      this.observer?.disconnect();
+      clearInterval(this.timer);
+      this.stop?.();
+    }
+  }
+
+  if (!customElements.get("neko-font"))
+    customElements.define("neko-font", NekoFont);
+</script>
