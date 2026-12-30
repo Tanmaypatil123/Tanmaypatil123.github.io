@@ -1,0 +1,144 @@
+{
+  "gemm": {
+    "note": "BF16, 8192 × 8192 × 8192. cuBLAS is torch.matmul on the same GPU, in the same container.",
+    "unit": "TFLOP/s",
+    "names": ["Corpuscle", "cuBLAS"],
+    "rows": [
+      {
+        "name": "B200",
+        "values": [1941, 2159]
+      },
+      {
+        "name": "H100",
+        "values": [832, 902]
+      },
+      {
+        "name": "A100",
+        "values": [269, 294]
+      },
+      {
+        "name": "L4",
+        "values": [81, 87]
+      }
+    ]
+  },
+  "fp8": {
+    "note": "FP8 E4M3 inputs, BF16 result, 8192 × 8192 × 8192. There is no vendor library in this comparison.",
+    "unit": "TFLOP/s",
+    "names": ["Corpuscle"],
+    "rows": [
+      {
+        "name": "B200",
+        "values": [3444]
+      },
+      {
+        "name": "H100",
+        "values": [1647]
+      }
+    ]
+  },
+  "fp32": {
+    "note": "The portable FP32 kernel, 2048 × 2048 × 2048, before and after giving each thread 8 × 8 accumulators.",
+    "unit": "TFLOP/s",
+    "names": ["now", "before"],
+    "rows": [
+      {
+        "name": "B200",
+        "values": [40.0, 9.1]
+      },
+      {
+        "name": "H100",
+        "values": [39.6, 8.2]
+      },
+      {
+        "name": "A100",
+        "values": [16.2, 4.7]
+      },
+      {
+        "name": "L4",
+        "values": [13.5, 2.2]
+      },
+      {
+        "name": "RTX 3060",
+        "values": [7.6, 1.1]
+      },
+      {
+        "name": "T4",
+        "values": [5.5, 0.9]
+      }
+    ]
+  },
+  "attention": {
+    "note": "FlashAttention-4 forward pass on a B200. BF16, no mask, head dimension 128.",
+    "unit": "TFLOP/s",
+    "names": ["Corpuscle", "flash-attn-4"],
+    "rows": [
+      {
+        "name": "32 heads × 2,048",
+        "values": [975, 792]
+      },
+      {
+        "name": "16 heads × 8,192",
+        "values": [1296, 1345]
+      },
+      {
+        "name": "8 heads × 32,768",
+        "values": [1195, 1384]
+      }
+    ]
+  },
+  "int8": {
+    "note": "8192 × 8192 × 8192 into exact 32-bit integers. There is no vendor library in this comparison.",
+    "unit": "TOP/s",
+    "names": ["Corpuscle"],
+    "rows": [
+      {
+        "name": "B200",
+        "values": [852]
+      },
+      {
+        "name": "H100",
+        "values": [753]
+      },
+      {
+        "name": "A100",
+        "values": [435]
+      },
+      {
+        "name": "L4",
+        "values": [112]
+      },
+      {
+        "name": "RTX 3060",
+        "values": [81]
+      }
+    ]
+  },
+  "transpose": {
+    "note": "FP32, 8192 × 8192. Bytes read plus bytes written.",
+    "unit": "GB/s",
+    "names": ["Corpuscle"],
+    "rows": [
+      {
+        "name": "B200",
+        "values": [1994]
+      },
+      {
+        "name": "H100",
+        "values": [1767]
+      },
+      {
+        "name": "A100",
+        "values": [967]
+      },
+      {
+        "name": "RTX 3060",
+        "values": [294]
+      },
+      {
+        "name": "L4",
+        "values": [227]
+      }
+    ]
+  }
+}

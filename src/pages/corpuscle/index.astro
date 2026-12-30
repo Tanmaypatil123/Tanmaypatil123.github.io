@@ -1,0 +1,1042 @@
+---
+import Layout from "@/layouts/Layout.astro";
+import { SITE } from "@/config";
+import bench from "@/data/corpuscle.json";
+
+const REPO = "https://github.com/Tanmaypatil123/corpuscle";
+// The release that both install commands use.
+const VERSION = "0.0.3";
+const WHEEL = `${REPO}/releases/download/v${VERSION}/corpuscle-${VERSION}-py3-none-any.whl`;
+const INSTALL = `pip install ${WHEEL}`;
+const ADD = `blood new my_kernels
+cd my_kernels
+blood pkg add github:Tanmaypatil123/corpuscle@v${VERSION} --path kernel --name corpuscle --caps=.Env,.Stdio`;
+const CHECK = `blood check
+blood run                 # your kernel, as MLIR
+blood run -- transpose    # one of corpuscle's own`;
+// The example from docs/blood.md in the Corpuscle repository, without its test.
+const MAIN = `namespace my_kernels
+
+// y = 2x + y, one element per thread.
+pub fn axpy() -> str {
+    // Name, threads per block, and the rows and columns that one block covers.
+    let k = corpuscle.gpu.kernel("axpy", 256, 1, 256)
+    let x = k.param(.Global)
+    let y = k.param(.Global)
+    let n = k.param(.I32)
+    let two = k.op(.F32, "arith.constant 2.0 : f32")
+
+    let block = k.block_x()
+    let first = k.muli(block, 256)
+    let tid = k.tid()
+    let i = k.add(first, tid)
+    let inside = k.lt(i, n)
+    k.when(inside) { mut k =>
+        let from = k.offset(x, i, .F32)
+        let to = k.offset(y, i, .F32)
+        let a = k.load(from, .F32)
+        let b = k.load(to, .F32)
+        let sum = k.fma(a, two, b)
+        k.store(to, sum)
+    }
+    k.finish()
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, corpuscle.layout.LayoutError } {
+    let args = std.os.args()
+    let name = if args.is_empty() { "axpy" } else { args[0].clone() }
+    let code = match name {
+        "axpy" => axpy(),
+        "transpose" => corpuscle.kernels.transpose()?,  // One of Corpuscle's own kernels.
+        _ => {
+            std.sys.Stdio.eprintln("Unknown kernel $name")
+            return 2
+        }
+    }
+    std.sys.Stdio.write_out(code)?
+    0
+}`;
+const title = "Corpuscle: GPU kernels written in Blood";
+const description =
+  "Corpuscle is an experimental kernel DSL for NVIDIA GPUs, written in Blood. Tensor-core GEMMs, FlashAttention-4 and transposes, from Turing to Blackwell.";
+
+const benches = Object.entries(bench) as [
+  string,
+  {
+    note: string;
+    unit: string;
+    names: string[];
+    rows: { name: string; values: number[] }[];
+  },
+][];
+
+// Enough highlighting for short Blood and Python samples. A line can start with
+// "@step " to light up during that step of the animation.
+const escape = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const paint = (line: string) => {
+  const cut = line.search(/(\/\/|#) /);
+  const [code, note] =
+    cut < 0 ? [line, ""] : [line.slice(0, cut), line.slice(cut)];
+  const marked = code
+    .split(/("[^"]*")/)
+    .map(part =>
+      part.startsWith('"')
+        ? `<i class="s">${escape(part)}</i>`
+        : escape(part)
+            .replace(
+              /\b(let|mut|fn|pub|namespace|needs|fails|return|match|for|in|if|else)\b/g,
+              '<i class="k">$1</i>'
+            )
+            .replace(/(?<![\w.])(\d[\d_]*)\b/g, '<i class="n">$1</i>')
+            .replace(/\b([a-z_]\w*)(?=\()/g, '<i class="f">$1</i>')
+    )
+    .join("");
+  return marked + (note && `<i class="c">${escape(note)}</i>`);
+};
+const sample = (text: string) =>
+  text
+    .replace(/^\n|\s+$/g, "")
+    .split("\n")
+    .map(line => {
+      const [, step, rest] = line.match(/^@(\w+) (.*)$/) ?? [, "", line];
+      return `<span class="line"${step ? ` data-step="${step}"` : ""}><b>${paint(rest ?? "") || " "}</b></span>`;
+    })
+    .join("");
+
+const codes = {
+  layout: sample(`
+let shape = corpuscle.layout.ints([4, 4])
+@row corpuscle.layout.row_major(shape)?  // offset = 4 * row + col
+@col corpuscle.layout.col_major(shape)?  // offset = row + 4 * col`),
+  transpose: sample(`
+let input = local_tile(mut k, src, tile, [by, bx])?
+let normal = make_tensor(mut k, smem, .F32, corpuscle.layout.row_major(shape)?, corpuscle.gpu.PLAIN)?
+let transposed = make_tensor(mut k, smem, .F32, corpuscle.layout.col_major(shape)?, corpuscle.gpu.PLAIN)?
+
+let load = local_partition(mut k, input, threads, tid)?
+let stage = local_partition(mut k, normal, threads, tid)?
+let inside = predicates(mut k, load, [rows, cols])?
+@load copy_if(mut k, inside, load, stage)?
+@barrier k.barrier()
+@store // then read the same memory through transposed`),
+  gemm: sample(`
+@ampere k.mma(ty, a, b, acc)                          // registers, sm_80
+@hopper k.wgmma(ty, da, db, acc)                      // shared memory, sm_90a
+@blackwell k.tcgen05_mma(ty, d, da, db, 256, 256, more)  // tensor memory, sm_100a`),
+  pipeline: sample(`
+k.loop_to(tiles) { mut k, t =>
+    let stage = ring.pipe.stage(mut k, t)
+    stage.free(mut k)                    // wait until the multiplies have read it
+    ring.fill(mut k, t, row0, b_col0)    // then send the next copies
+}`),
+  attention: sample(`
+k.loop_to(tiles) { mut k, t =>
+    let ahead = k.addi(t, 2)
+    let more = k.lt(ahead, tiles)
+    k.when(more) { mut k =>
+        let (read, parity) = turn(mut k, bars.read, t)
+        k.mbar_wait(read, parity)
+        k.tcgen05_fence(false)
+@score         score(mut k, ty, base, sq, sk, keys, bars, ahead)
+    }
+    let st = values.stage(mut k, t)
+    st.ready(mut k)
+    let (ready, parity) = turn(mut k, bars.ready, t)
+@softmax     k.mbar_wait(ready, parity)
+    k.tcgen05_fence(false)
+@mix     mix(mut k, ty, base, sv, st, t)
+}`),
+};
+
+const steps = [
+  {
+    name: "add the package",
+    note: "corpuscle is a Blood package. this pins the exact commit in package.lock.",
+    code: ADD,
+  },
+  {
+    name: "write a kernel",
+    note: "put this in main.blood. it computes y = 2x + y, one element per thread.",
+    code: MAIN,
+  },
+  {
+    name: "look at what it makes",
+    note: "Blood runs on your computer and writes the kernel's instructions.",
+    code: CHECK,
+  },
+];
+
+const kernels = [
+  ["transpose", "every GPU", "tiled FP32 transpose"],
+  ["gemm_fma", "every GPU", "portable FP32 matrix multiply"],
+  ["softmax", "every GPU", "row softmax with masking"],
+  ["gemm_mma", "Ampere and later", "FP16, BF16 and INT8 with mma.sync"],
+  ["gemm_wgmma", "Hopper", "FP16, BF16 and FP8, fed by TMA"],
+  [
+    "gemm_tcgen05_pair",
+    "Blackwell",
+    "FP16, BF16 and FP8 over two-block clusters",
+  ],
+  ["fa4", "Blackwell", "FlashAttention-4, full or causal"],
+];
+---
+
+<Layout title={`${title} | ${SITE.author}`} description={description}>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@400;500;700&family=Sometype+Mono:wght@500;600&display=swap"
+  />
+  <svg width="0" height="0" class="defs" aria-hidden="true">
+    <filter id="torn" x="-4%" y="-20%" width="108%" height="140%">
+      <feTurbulence
+        type="fractalNoise"
+        baseFrequency="0.09 0.22"
+        numOctaves="2"
+        seed="4"></feTurbulence>
+      <feDisplacementMap
+        in="SourceGraphic"
+        scale="4"
+        xChannelSelector="R"
+        yChannelSelector="G"></feDisplacementMap>
+    </filter>
+  </svg>
+
+  <div class="cp" data-corpuscle>
+    <a class="skip" href="#main-content">skip to content</a>
+    <nav class="top" aria-label="Site">
+      <a href="/">← tanmay patil</a>
+      <span><a href="/posts">posts</a><a href={REPO}>github</a></span>
+    </nav>
+
+    <main id="main-content">
+      <header class="hero">
+        <h1>CORPUSCLE</h1>
+        <p class="lede">
+          <mark>GPU kernels</mark> written in <a
+            class="plain"
+            href="https://blood-lang.org/">Blood</a
+          >.<br />
+          from portable loads and stores to <mark>Blackwell tensor cores</mark>.
+        </p>
+        <p class="dim">
+          <em>experimental.</em> inspired by NVIDIA's CuTe DSL. you say where tensor
+          elements live and which threads own them.
+        </p>
+        <canvas
+          data-scene="hero"
+          class="scene tall"
+          role="img"
+          aria-label="Loose blood cells drift into a large one and leave it as an ordered grid of tiles."
+        ></canvas>
+        <div class="install">
+          <code><i class="k">$</i> {INSTALL}</code>
+          <button type="button" data-copy={INSTALL}
+            ><span data-label aria-live="polite">copy</span></button
+          >
+        </div>
+        <p class="links">
+          <a href={REPO}>source on GitHub ↗</a><a href={`${REPO}/releases`}
+            >releases ↗</a
+          ><a href="#blood">use it from Blood ↓</a>
+        </p>
+      </header>
+
+      <div class="band" id="bench">
+        <h2>close to cuBLAS</h2>
+        <div class="say">
+          <p>
+            <mark>90–93%</mark> of cuBLAS on BF16 products, from L4 to B200.
+          </p>
+          <p>
+            <a href={`${REPO}/blob/main/docs/benchmarks.md`}
+              >methods and raw data ↗</a
+            >
+          </p>
+        </div>
+        <div class="wide">
+          <div class="tabs" role="tablist" aria-label="Benchmarks">
+            {
+              benches.map(([id], i) => (
+                <button
+                  type="button"
+                  role="tab"
+                  id={`tab-${id}`}
+                  aria-controls={`panel-${id}`}
+                  aria-selected={i === 0 ? "true" : "false"}
+                  tabindex={i === 0 ? 0 : -1}
+                >
+                  {id}
+                </button>
+              ))
+            }
+          </div>
+          {
+            benches.map(([id, b], i) => {
+              const top = Math.max(...b.rows.flatMap(r => r.values));
+              return (
+                <div
+                  role="tabpanel"
+                  id={`panel-${id}`}
+                  aria-labelledby={`tab-${id}`}
+                  hidden={i !== 0}
+                >
+                  <p class="dim">{b.note}</p>
+                  {b.rows.map(r => (
+                    <div class="result">
+                      <h3>
+                        {r.name}
+                        {r.values.length > 1 && (
+                          <span>
+                            {r.values[0] > 2 * r.values[1]
+                              ? `${(r.values[0] / r.values[1]).toFixed(1)}×`
+                              : `${Math.round((100 * r.values[0]) / r.values[1])}%`}
+                          </span>
+                        )}
+                      </h3>
+                      {r.values.map((v, j) => (
+                        <div class="bar">
+                          <span class:list={{ ours: j === 0 }}>
+                            {b.names[j]}
+                          </span>
+                          <canvas
+                            data-scene="bar"
+                            data-share={v / top}
+                            {...(j === 0 ? { "data-ours": "" } : {})}
+                            aria-hidden="true"
+                          />
+                          <span class="num">
+                            <strong>{v.toLocaleString("en-US")}</strong>{" "}
+                            {b.unit}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              );
+            })
+          }
+        </div>
+      </div>
+
+      <div class="band" id="blood">
+        <h2>use it from Blood</h2>
+        <div class="say">
+          <p>
+            write kernels in your own project. you need <a
+              href="https://github.com/anomalyco/blood/releases/tag/v0.0.26"
+              >Blood 0.0.26</a
+            >, but no GPU until you run one.
+          </p>
+        </div>
+        <ol class="wide steps">
+          {
+            steps.map(step => (
+              <li>
+                <div class="step">
+                  <h3>{step.name}</h3>
+                  <button
+                    type="button"
+                    data-copy={step.code}
+                    aria-label={`copy: ${step.name}`}
+                  >
+                    <span data-label aria-live="polite">
+                      copy
+                    </span>
+                  </button>
+                </div>
+                <p class="dim">{step.note}</p>
+                <pre tabindex="0" set:html={sample(step.code)} />
+              </li>
+            ))
+          }
+          <li>
+            <div class="step"><h3>run it on your GPU</h3></div>
+            <p class="dim">
+              the guide has a short script that compiles the kernel, launches it
+              and checks the result.
+            </p>
+            <p class="links">
+              <a
+                href={`${REPO}/blob/2645c8469f2df34d3f04fd344d14d128543bce3c/docs/blood.md`}
+                >read the guide ↗</a
+              >
+            </p>
+          </li>
+        </ol>
+      </div>
+
+      <div class="band" data-demo>
+        <h2>layouts</h2>
+        <div class="say">
+          <p>
+            a layout maps a coordinate to a place in memory. change the stride
+            and the same 16 elements are laid out another way.
+          </p>
+        </div>
+        <div class="wide">
+          <div class="tabs">
+            <button type="button" data-mode="row" aria-pressed="true"
+              >row-major</button
+            >
+            <button type="button" data-mode="col" aria-pressed="false"
+              >col-major</button
+            >
+            <button type="button" data-mode="tiled" aria-pressed="false"
+              >tiled</button
+            >
+          </div>
+          <p class="hint">
+            a 4 × 4 matrix above, memory below. <b
+              >point at an element or a slot.</b
+            >
+          </p>
+          <canvas
+            data-scene="layout"
+            class="scene"
+            role="img"
+            aria-label="Curves connect each element of a 4 by 4 matrix to its slot in memory."
+          ></canvas>
+          <p class="caption" data-caption></p>
+          <pre set:html={codes.layout} />
+        </div>
+      </div>
+
+      <div class="band" data-demo>
+        <h2>transpose</h2>
+        <div class="say">
+          <p>
+            each block stages one 32 × 32 tile in shared memory. reading it back
+            through the other layout is the transpose.
+          </p>
+        </div>
+        <div class="wide">
+          <div class="tabs">
+            <button type="button" class="replay" data-replay>replay</button>
+          </div>
+          <p class="hint">
+            global memory, shared memory, global memory. <b
+              >click a tile on the left to run its block.</b
+            >
+          </p>
+          <canvas
+            data-scene="transpose"
+            class="scene"
+            role="img"
+            aria-label="Tiles of a picture pass through shared memory and arrive transposed."
+          ></canvas>
+          <p class="caption" data-caption></p>
+          <pre set:html={codes.transpose} />
+        </div>
+      </div>
+
+      <div class="band" data-demo>
+        <h2>tensor cores</h2>
+        <div class="say">
+          <p>
+            each generation multiplies matrices its own way, so each gets its
+            own kernel. <mark>1,941 TFLOP/s</mark> on a B200.
+          </p>
+        </div>
+        <div class="wide">
+          <div class="tabs">
+            <button type="button" data-mode="ampere" aria-pressed="true"
+              >ampere</button
+            >
+            <button type="button" data-mode="hopper" aria-pressed="false"
+              >hopper</button
+            >
+            <button type="button" data-mode="blackwell" aria-pressed="false"
+              >blackwell</button
+            >
+            <button type="button" class="replay" data-replay>replay</button>
+          </div>
+          <p class="hint">
+            one block's tile of c = a · b. columns of a meet rows of b, and the
+            sum sharpens. <b>pick a generation.</b>
+          </p>
+          <canvas
+            data-scene="gemm"
+            class="scene tall"
+            role="img"
+            aria-label="Columns of a and rows of b stream into a tile of c, where a picture of blood cells forms."
+          ></canvas>
+          <p class="caption two" data-caption></p>
+          <pre set:html={codes.gemm} />
+        </div>
+      </div>
+
+      <div class="band" data-demo>
+        <h2>pipelining</h2>
+        <div class="say">
+          <p>
+            copies are slow but can overlap. with enough stages in shared
+            memory, the tensor cores never wait.
+          </p>
+          <p>
+            on an A100, tuning stages and copies took this kernel from 185 to <mark
+              >271 TFLOP/s</mark
+            >.
+          </p>
+        </div>
+        <div class="wide">
+          <div class="tabs">
+            <button type="button" data-mode="2" aria-pressed="true"
+              >2 stages</button
+            >
+            <button type="button" data-mode="3" aria-pressed="false"
+              >3 stages</button
+            >
+            <button type="button" data-mode="4" aria-pressed="false"
+              >4 stages</button
+            >
+            <button type="button" class="replay" data-replay>replay</button>
+          </div>
+          <p class="hint">
+            twelve tiles, in a model where a copy takes 2.6 multiplies. <b
+              >add a stage.</b
+            >
+          </p>
+          <canvas
+            data-scene="pipeline"
+            class="scene"
+            role="img"
+            aria-label="A timeline of copies into each stage, and of the multiplies that read them."
+          ></canvas>
+          <p class="legend">
+            <span class="r">copy into a stage</span><span class="w"
+              >multiply</span
+            ><span>bottom row: the tensor cores</span>
+          </p>
+          <p class="caption" data-caption></p>
+          <pre set:html={codes.pipeline} />
+        </div>
+      </div>
+
+      <div class="band" data-demo>
+        <h2>FlashAttention-4</h2>
+        <div class="say">
+          <p>
+            scores, softmax and output run at once on Blackwell. two warpgroups
+            take turns on the softmax while one thread issues every multiply.
+          </p>
+        </div>
+        <div class="wide">
+          <div class="tabs">
+            <button type="button" data-mode="full" aria-pressed="true"
+              >full</button
+            >
+            <button type="button" data-mode="causal" aria-pressed="false"
+              >causal</button
+            >
+            <button type="button" class="replay" data-replay>replay</button>
+          </div>
+          <p class="hint">
+            queries down, keys across, output on the right. <b
+              >mask the future.</b
+            >
+          </p>
+          <canvas
+            data-scene="attention"
+            class="scene"
+            role="img"
+            aria-label="Blocks of query rows sweep across the keys, turning raw scores into weights and adding them to the output."
+          ></canvas>
+          <p class="legend">
+            <span class="r">raw scores</span><span class="w"
+              >weights after softmax</span
+            >
+          </p>
+          <p class="caption" data-caption></p>
+          <pre set:html={codes.attention} />
+        </div>
+      </div>
+
+      <div class="band">
+        <h2>kernels</h2>
+        <div class="say">
+          <p>
+            each one is checked against a reference on the GPUs it targets. the
+            wheel needs only an NVIDIA driver, Python and NumPy.
+          </p>
+        </div>
+        <div class="wide">
+          <dl class="kernels">
+            {
+              kernels.map(([name, gpu, what]) => (
+                <div>
+                  <>
+                    <dt>{name}</dt>
+                    <dd>{what}</dd>
+                    <dd class="gpu">{gpu}</dd>
+                  </>
+                </div>
+              ))
+            }
+          </dl>
+          <p class="links">
+            <a href={REPO}>read the kernels ↗</a><a href={`${REPO}#limits`}
+              >limits ↗</a
+            >
+          </p>
+        </div>
+      </div>
+    </main>
+
+    <footer class="end">
+      <p>
+        made by <a href="/about">Tanmay Patil</a>. look and feel after <a
+          href="https://blood-lang.org/">blood-lang.org</a
+        >.
+      </p>
+    </footer>
+  </div>
+</Layout>
+
+<script>
+  import "@/scripts/corpuscle/page";
+</script>
+
+<style is:global>
+  body:has(.cp) {
+    background: #090909;
+    color-scheme: dark;
+  }
+  .cp {
+    --ink: #f2f0ea;
+    --dim: #a2a2a2;
+    --faint: #6f6f6f;
+    --line: #505050;
+    --red: #dc203a;
+    --rose: #f4475f;
+    --box: #171614;
+    width: 100%;
+    min-height: 100svh;
+    background:
+      radial-gradient(
+        60rem 26rem at 22% -4rem,
+        rgb(120 8 26 / 0.3),
+        transparent 70%
+      ),
+      #090909;
+    color: var(--ink);
+    font:
+      400 15px/1.65 "JetBrains Mono",
+      ui-monospace,
+      Menlo,
+      Consolas,
+      monospace;
+    font-variant-ligatures: none;
+    overflow-x: clip;
+  }
+  .cp :is(pre, code) {
+    scrollbar-color: var(--line) transparent;
+    scrollbar-width: thin;
+  }
+  .cp ::selection {
+    background: var(--red);
+    color: #090909;
+  }
+  .cp > * {
+    width: min(100% - 2.5rem, 55rem);
+    margin-inline: auto;
+  }
+  .cp a {
+    color: var(--rose);
+    text-underline-offset: 4px;
+  }
+  .cp a:hover {
+    text-decoration: underline;
+  }
+  .cp a.plain {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--red);
+  }
+  .cp :is(a, button):focus-visible {
+    outline: 2px solid var(--rose);
+    outline-offset: 3px;
+  }
+  .cp .skip {
+    position: absolute;
+    width: auto;
+    left: -99rem;
+  }
+  .cp .skip:focus {
+    left: 1rem;
+    top: 0.5rem;
+  }
+  .cp .top {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.4rem 0;
+  }
+  .cp .top a {
+    color: var(--dim);
+    white-space: nowrap;
+  }
+  .cp .top a:hover {
+    color: var(--ink);
+  }
+  .cp .top span {
+    display: flex;
+    gap: 1.4rem;
+  }
+
+  .cp h1 {
+    margin: 2.6rem 0 1.4rem;
+    color: var(--red);
+    font:
+      400 clamp(3.4rem, 12vw, 6.2rem) / 1 Anton,
+      Impact,
+      sans-serif;
+    letter-spacing: 0.005em;
+    filter: url(#torn);
+  }
+  .cp h2 {
+    font:
+      600 1.25rem/1.35 "Sometype Mono",
+      "JetBrains Mono",
+      monospace;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .cp .lede {
+    font-weight: 500;
+    font-size: 1.07rem;
+    line-height: 1.8;
+  }
+  .cp mark {
+    position: relative;
+    z-index: 0;
+    padding: 0 0.4em;
+    background: none;
+    color: #090909;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .cp mark::before {
+    content: "";
+    position: absolute;
+    inset: 0.08em 0;
+    z-index: -1;
+    background: var(--red);
+    filter: url(#torn);
+  }
+  .cp .dim,
+  .cp .say,
+  .cp .hint,
+  .cp .legend {
+    color: var(--dim);
+  }
+  .cp .dim {
+    margin-top: 0.9rem;
+  }
+  .cp em {
+    color: var(--rose);
+    font-style: normal;
+  }
+
+  .cp canvas {
+    display: block;
+    width: 100%;
+    image-rendering: pixelated;
+  }
+  .cp .scene {
+    height: 260px;
+    margin: 1.1rem 0;
+    touch-action: pan-y;
+  }
+  .cp .scene.tall {
+    height: 340px;
+  }
+
+  .cp .install {
+    display: flex;
+    background: var(--box);
+  }
+  .cp .install code {
+    flex: 1;
+    min-width: 0;
+    padding: 1rem 1.2rem;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .cp .install button {
+    padding: 0 1.2rem;
+    color: var(--dim);
+  }
+  .cp .install button:hover {
+    color: var(--ink);
+  }
+  .cp .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.8rem;
+    margin-top: 1.2rem;
+  }
+
+  .cp .band {
+    display: grid;
+    grid-template-columns: 15rem 1fr;
+    gap: 1.5rem 1rem;
+    margin-top: 7rem;
+  }
+  .cp .say {
+    max-width: 34rem;
+  }
+  .cp .say p + p {
+    margin-top: 0.8rem;
+  }
+  .cp .wide {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .cp .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem 1.3rem;
+    margin-bottom: 1.2rem;
+  }
+  .cp .tabs button {
+    position: relative;
+    padding-bottom: 0.35rem;
+    color: var(--dim);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .cp .tabs button::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: var(--line);
+  }
+  .cp .tabs button:hover {
+    color: var(--ink);
+  }
+  .cp .tabs button:is([aria-pressed="true"], [aria-selected="true"]) {
+    color: var(--ink);
+  }
+  .cp .tabs button:is([aria-pressed="true"], [aria-selected="true"])::after {
+    height: 4px;
+    bottom: -1px;
+    background: var(--red);
+    filter: url(#torn);
+  }
+  .cp .tabs .replay {
+    margin-left: auto;
+    color: var(--rose);
+    text-transform: none;
+  }
+  .cp .tabs .replay::after {
+    content: none;
+  }
+  .cp .hint b {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .cp .hint b::before {
+    content: "▸ ";
+    color: var(--red);
+  }
+  .cp .caption {
+    min-height: 1.65em;
+    font-weight: 500;
+  }
+  .cp .caption.two {
+    min-height: 3.3em;
+  }
+  .cp .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 1.6rem;
+    margin-bottom: 0.7rem;
+  }
+  .cp .legend .r::before,
+  .cp .legend .w::before {
+    content: "";
+    display: inline-block;
+    width: 0.7em;
+    height: 0.7em;
+    margin-right: 0.6em;
+    background: var(--red);
+  }
+  .cp .legend .w::before {
+    background: #ece9de;
+  }
+
+  .cp .result {
+    margin-top: 1.4rem;
+  }
+  .cp .result h3 {
+    display: flex;
+    gap: 1rem;
+    font-weight: 500;
+  }
+  .cp .result h3 span {
+    color: var(--rose);
+  }
+  .cp .bar {
+    display: grid;
+    grid-template-columns: 8.5rem 1fr 9.5rem;
+    gap: 1rem;
+    align-items: center;
+    color: var(--dim);
+  }
+  .cp .bar canvas {
+    height: 18px;
+  }
+  .cp .bar .ours {
+    color: var(--rose);
+  }
+  .cp .bar .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .cp .bar strong {
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .cp pre {
+    margin-top: 1.5rem;
+    padding: 0;
+    overflow-x: auto;
+    background: none;
+    color: #d8d5cc;
+    font: inherit;
+  }
+  .cp pre .line {
+    display: block;
+    width: max-content;
+    min-width: 100%;
+  }
+  .cp pre b {
+    font-weight: inherit;
+  }
+  .cp pre i,
+  .cp code i {
+    font-style: normal;
+  }
+  .cp i.k {
+    color: #e23a52;
+  }
+  .cp i.n {
+    color: #e0b77a;
+  }
+  .cp i.s {
+    color: #d9bd8b;
+  }
+  .cp i.f {
+    color: #fff;
+  }
+  .cp i.c {
+    color: #8a8a8a;
+  }
+  .cp pre .on b {
+    background: var(--red);
+    box-shadow: 0 0 0 2px var(--red);
+  }
+  .cp pre .on :is(b, i) {
+    color: #090909;
+    font-weight: 500;
+  }
+
+  .cp .steps {
+    counter-reset: step;
+  }
+  .cp .steps li {
+    padding: 1.3rem 0 1.6rem;
+    border-top: 1px solid #262523;
+    counter-increment: step;
+  }
+  .cp .step {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .cp .step h3 {
+    font-weight: 500;
+  }
+  .cp .step h3::before {
+    content: counter(step) "  ";
+    color: var(--red);
+    white-space: pre;
+  }
+  .cp .step button {
+    color: var(--dim);
+  }
+  .cp .step button:hover {
+    color: var(--ink);
+  }
+  .cp .steps .dim {
+    margin-top: 0.2rem;
+  }
+  .cp .steps pre {
+    margin-top: 0.9rem;
+    padding: 1rem 1.2rem;
+    background: var(--box);
+  }
+
+  .cp .kernels div {
+    display: grid;
+    grid-template-columns: 14rem 1fr auto;
+    gap: 1rem;
+    padding: 0.7rem 0;
+    border-top: 1px solid #262523;
+  }
+  .cp .kernels dt {
+    font-weight: 500;
+  }
+  .cp .kernels dd {
+    color: var(--dim);
+  }
+  .cp .kernels .gpu {
+    color: var(--rose);
+  }
+  .cp .end {
+    max-width: none;
+    margin-top: 7rem;
+    padding: 1.6rem 0 2.4rem;
+    color: var(--dim);
+  }
+
+  @media (max-width: 44rem) {
+    .cp {
+      font-size: 14px;
+    }
+    .cp .band {
+      grid-template-columns: 1fr;
+      gap: 1rem;
+      margin-top: 5rem;
+    }
+    .cp .top span {
+      gap: 0.9rem;
+    }
+    .cp .scene.tall {
+      height: 300px;
+    }
+    .cp .bar {
+      grid-template-columns: 1fr auto;
+      gap: 0 1rem;
+    }
+    .cp .bar canvas {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+    .cp .kernels div {
+      grid-template-columns: 1fr auto;
+      gap: 0 1rem;
+    }
+    .cp .kernels .gpu {
+      grid-row: 1;
+      grid-column: 2;
+    }
+  }
+</style>

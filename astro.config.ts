@@ -16,6 +16,9 @@ import rehypeKatex from "rehype-katex";
 // https://astro.build/config
 export default defineConfig({
   site: SITE.website,
+  redirects: {
+    "/kernelbench": "/posts/2026/kernelbench-hermes-agent",
+  },
   integrations: [
     sitemap({
       filter: page => {

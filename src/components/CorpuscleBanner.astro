@@ -1,0 +1,33 @@
+---
+// The Corpuscle entry on the home page. It runs the opening scene of /corpuscle.
+import LinkButton from "./LinkButton.astro";
+---
+
+<section id="corpuscle" class="pt-12 pb-6" data-corpuscle>
+  <h2 class="text-2xl font-semibold tracking-wide">
+    Corpuscle: GPU kernels written in Blood
+  </h2>
+  <p class="mt-2">
+    My kernel DSL, from portable loads and stores to Blackwell tensor cores.
+    <LinkButton
+      class="underline decoration-dashed underline-offset-4"
+      href="/corpuscle"
+    >
+      See how the kernels work
+    </LinkButton>
+  </p>
+  <a
+    href="/corpuscle"
+    aria-label="Open the Corpuscle page"
+    class="mt-6 block overflow-hidden rounded-lg border border-border bg-[#0a0a0a] hover:border-accent"
+  >
+    <canvas
+      data-scene="hero"
+      aria-hidden="true"
+      class="block h-56 w-full sm:h-72"></canvas>
+  </a>
+</section>
+
+<script>
+  import "@/scripts/corpuscle/page";
+</script>

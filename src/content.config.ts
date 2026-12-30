@@ -20,6 +20,8 @@ const blog = defineCollection({
       canonicalURL: z.string().optional(),
       hideEditPost: z.boolean().optional(),
       timezone: z.string().optional(),
+      // Interactive content that PostDetails shows after the Markdown.
+      embed: z.enum(["kernelbench"]).optional(),
     }),
 });
 

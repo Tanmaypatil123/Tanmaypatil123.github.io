@@ -9,6 +9,7 @@ import EditPost from "@/components/EditPost.astro";
 import ShareLinks from "@/components/ShareLinks.astro";
 import BackButton from "@/components/BackButton.astro";
 import BackToTopButton from "@/components/BackToTopButton.astro";
+import KernelBench from "@/components/posts/KernelBench.astro";
 import { getPath } from "@/utils/getPath";
 import { slugifyStr } from "@/utils/slugify";
 import IconChevronLeft from "@/assets/icons/IconChevronLeft.svg";
@@ -33,6 +34,7 @@ const {
   timezone,
   tags,
   hideEditPost,
+  embed,
 } = post.data;
 
 const { Content } = await render(post);
@@ -116,6 +118,13 @@ const nextPost =
     >
       <Content />
     </article>
+    {
+      embed === "kernelbench" && (
+        <div class="mt-10">
+          <KernelBench />
+        </div>
+      )
+    }
 
     <hr class="my-8 border-dashed" />
 
