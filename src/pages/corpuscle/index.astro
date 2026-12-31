@@ -5,7 +5,7 @@ import bench from "@/data/corpuscle.json";
 
 const REPO = "https://github.com/Tanmaypatil123/corpuscle";
 // The release that both install commands use.
-const VERSION = "0.0.4";
+const VERSION = "0.0.6";
 const WHEEL = `${REPO}/releases/download/v${VERSION}/corpuscle-${VERSION}-py3-none-any.whl`;
 const INSTALL = `pip install ${WHEEL}`;
 const ADD = `blood new my_kernels
@@ -111,8 +111,9 @@ let shape = corpuscle.layout.ints([4, 4])
 @col corpuscle.layout.col_major(shape)?  // offset = row + 4 * col`),
   transpose: sample(`
 let input = local_tile(mut k, src, tile, [by, bx])?
-let normal = make_tensor(mut k, smem, .F32, corpuscle.layout.row_major(shape)?, corpuscle.gpu.PLAIN)?
-let transposed = make_tensor(mut k, smem, .F32, corpuscle.layout.col_major(shape)?, corpuscle.gpu.PLAIN)?
+let sw = corpuscle.layout.swizzle_transpose_32()
+let normal = make_tensor(mut k, smem, .F32, corpuscle.layout.row_major(shape)?, sw)?
+let transposed = make_tensor(mut k, smem, .F32, corpuscle.layout.col_major(shape)?, sw)?
 
 let load = local_partition(mut k, input, threads, tid)?
 let stage = local_partition(mut k, normal, threads, tid)?
@@ -168,9 +169,11 @@ const steps = [
 ];
 
 const kernels = [
-  ["transpose", "every GPU", "tiled FP32 transpose"],
+  ["transpose", "every GPU", "swizzled tiled FP32 transpose"],
   ["gemm_fma", "every GPU", "portable FP32 matrix multiply"],
-  ["softmax", "every GPU", "row softmax with masking"],
+  ["softmax", "every GPU", "cached + online row softmax with masking"],
+  ["rmsnorm / layernorm", "every GPU", "block-reduced row norms with shared-memory cache"],
+  ["swiglu / rope / gemv", "every GPU", "fused activations, rotary embeddings and FP32 GEMV"],
   ["gemm_mma", "Ampere and later", "FP16, BF16 and INT8 with mma.sync"],
   ["gemm_wgmma", "Hopper", "FP16, BF16 and FP8, fed by TMA"],
   [

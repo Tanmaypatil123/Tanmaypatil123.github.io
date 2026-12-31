@@ -10,7 +10,7 @@
       },
       {
         "name": "H100",
-        "values": [832, 902]
+        "values": [838, 902]
       },
       {
         "name": "A100",
@@ -94,7 +94,7 @@
     "rows": [
       {
         "name": "B200",
-        "values": [852]
+        "values": [866]
       },
       {
         "name": "H100",
@@ -115,29 +115,95 @@
     ]
   },
   "transpose": {
-    "note": "FP32, 8192 × 8192. Bytes read plus bytes written.",
+    "note": "FP32, 8192 × 8192, swizzled shared memory. Bytes read plus bytes written.",
     "unit": "GB/s",
     "names": ["Corpuscle"],
     "rows": [
       {
         "name": "B200",
-        "values": [1994]
+        "values": [4875]
       },
       {
         "name": "H100",
-        "values": [1767]
+        "values": [2780]
       },
       {
         "name": "A100",
-        "values": [967]
+        "values": [1257]
       },
       {
         "name": "RTX 3060",
-        "values": [294]
+        "values": [317]
       },
       {
         "name": "L4",
         "values": [227]
+      },
+      {
+        "name": "T4",
+        "values": [178]
+      }
+    ]
+  },
+  "rmsnorm": {
+    "note": "FP32 RMSNorm, 4096 × 4096, shared-memory cached with 128-bit vector loads and stores.",
+    "unit": "GB/s",
+    "names": ["Corpuscle"],
+    "rows": [
+      {
+        "name": "B200",
+        "values": [5518]
+      },
+      {
+        "name": "H100",
+        "values": [2727]
+      },
+      {
+        "name": "A100",
+        "values": [1237]
+      },
+      {
+        "name": "RTX 3060",
+        "values": [319]
+      },
+      {
+        "name": "T4",
+        "values": [233]
+      },
+      {
+        "name": "L4",
+        "values": [207]
+      }
+    ]
+  },
+  "gemv": {
+    "note": "FP32 matrix-vector multiply, 4096 × 4096, warp-reduced with 128-bit vector loads.",
+    "unit": "GB/s",
+    "names": ["Corpuscle"],
+    "rows": [
+      {
+        "name": "B200",
+        "values": [6271]
+      },
+      {
+        "name": "H100",
+        "values": [2580]
+      },
+      {
+        "name": "A100",
+        "values": [1281]
+      },
+      {
+        "name": "RTX 3060",
+        "values": [332]
+      },
+      {
+        "name": "T4",
+        "values": [269]
+      },
+      {
+        "name": "L4",
+        "values": [258]
       }
     ]
   }
